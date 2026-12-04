@@ -1,0 +1,15 @@
+.venv/
+.env
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+/AGENTS.md
+/docs/
+/Feuille de route du projet IA Générative Multi Modale et Agentique.pdf
+data/qdrant/
+data/figures/
+data/descriptions/
+data/manuels/*.pdf
+data/photos/*
+!data/photos/.gitkeep

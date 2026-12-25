@@ -96,23 +96,38 @@ class IndexQdrant:
         self.dimension = dimension
         preparer_collection(self.collection, dimension)
 
-    def filtres(self, version=None, criteres=None):
+    def filtres(
+        self, version=None, criteres=None, access_groups=None, equipment_type=None
+    ):
         if version is None:
             etat = etat_index()
             version = etat["version"] if etat else "aucune_version_active"
-        return models.Filter(
-            must=[
+        conditions = [
+            models.FieldCondition(
+                key="metadata.version", match=models.MatchValue(value=version)
+            ),
+            *[
                 models.FieldCondition(
-                    key="metadata.version", match=models.MatchValue(value=version)
-                ),
-                *[
-                    models.FieldCondition(
-                        key=f"metadata.{cle}", match=models.MatchValue(value=valeur)
-                    )
-                    for cle, valeur in (criteres or {}).items()
-                ],
-            ]
-        )
+                    key=f"metadata.{cle}", match=models.MatchValue(value=valeur)
+                )
+                for cle, valeur in (criteres or {}).items()
+            ],
+        ]
+        if access_groups:
+            conditions.append(
+                models.FieldCondition(
+                    key="metadata.access_group",
+                    match=models.MatchAny(any=sorted(access_groups)),
+                )
+            )
+        if equipment_type:
+            conditions.append(
+                models.FieldCondition(
+                    key="metadata.equipment_type",
+                    match=models.MatchValue(value=equipment_type),
+                )
+            )
+        return models.Filter(must=conditions)
 
     def verifier_vecteur(self, vecteur):
         if len(vecteur) != self.dimension:
@@ -154,9 +169,16 @@ class IndexQdrant:
             page_content=point.payload["text"], metadata=point.payload["metadata"]
         )
 
-    def documents(self, version=None, criteres=None):
+    def documents(
+        self, version=None, criteres=None, access_groups=None, equipment_type=None
+    ):
         resultat, offset = [], None
-        filtres = self.filtres(version, criteres)
+        filtres = self.filtres(
+            version,
+            criteres,
+            access_groups=access_groups,
+            equipment_type=equipment_type,
+        )
         while True:
             points, offset = client_qdrant().scroll(
                 collection_name=self.collection,
@@ -170,9 +192,13 @@ class IndexQdrant:
             if offset is None:
                 return resultat
 
-    def proches(self, vecteur, nombre=6, sources=None):
+    def proches(
+        self, vecteur, nombre=6, sources=None, access_groups=None, equipment_type=None
+    ):
         self.verifier_vecteur(vecteur)
-        filtres = self.filtres()
+        filtres = self.filtres(
+            access_groups=access_groups, equipment_type=equipment_type
+        )
         if sources:
             filtres.must.append(
                 models.FieldCondition(

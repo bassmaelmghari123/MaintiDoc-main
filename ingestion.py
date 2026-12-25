@@ -1,6 +1,5 @@
 """Extraire avec LlamaIndex, décrire les figures et indexer dans Qdrant."""
 
-import hashlib
 import re
 from uuid import uuid4
 
@@ -11,6 +10,17 @@ from llama_index.core.schema import ImageDocument, TextNode
 from llama_index.readers.file import PyMuPDFReader
 
 from config import DATA, embeddings
+from metadata_docs import (
+    calculer_document_id,
+    charger_registre_acces,
+    construire_element_id,
+    dedupliquer_pdfs,
+    detecter_section,
+    enrichir_metadonnees_base,
+    nom_dossier_figures,
+    resoudre_metadonnees_document,
+)
+from ocr import est_page_scannee, extraire_texte_ocr
 from stockage import (
     base_documentaire,
     base_figures,
@@ -40,19 +50,43 @@ def markdown_tableau(lignes):
     )
 
 
-def extraire_pdf(pdf):
+def extraire_pdf(pdf, *, registre_acces=None, ocr_fn=None):
     # Le lecteur et les documents LlamaIndex conservent une entrée par page.
     pages = PyMuPDFReader().load_data(file_path=pdf)
-    empreinte = hashlib.sha256(pdf.read_bytes()).hexdigest()[:12]
-    dossier = DATA / "figures" / f"{pdf.stem}_{empreinte}"
+    document_id = calculer_document_id(pdf.read_bytes())
+    if registre_acces is None:
+        registre_acces = charger_registre_acces(pdf.parent)
+    metadata_doc = resoudre_metadonnees_document(pdf, document_id, registre_acces)
+    dossier = DATA / "figures" / nom_dossier_figures(pdf.stem, document_id)
     dossier.mkdir(parents=True, exist_ok=True)
     documents, figures, tableaux = [], [], []
+    section_courante = ""
     with pymupdf.open(pdf) as manuel:
         for numero, page in enumerate(manuel, start=1):
-            metadata = {"source": pdf.name, "page": numero, "type": "texte"}
+            blocs_page = page.get_text("dict")["blocks"]
+            nb_images = sum(1 for bloc in blocs_page if bloc["type"] == 1)
             texte = pages[numero - 1].text.strip()
+            extraction = "natif"
+            ocr_statut = None
+            if est_page_scannee(texte, nb_images):
+                texte_ocr, ocr_statut = extraire_texte_ocr(page, ocr_fn=ocr_fn)
+                if ocr_statut == "ok" and texte_ocr:
+                    texte = texte_ocr
+                    extraction = "ocr"
+            section_detectee = detecter_section(texte)
+            if section_detectee:
+                section_courante = section_detectee
             if texte:
-                documents.append(Document(text=texte, metadata=metadata))
+                meta_texte = enrichir_metadonnees_base(
+                    metadata_doc,
+                    page_number=numero,
+                    element_type="texte",
+                    element_id=construire_element_id(document_id, numero, "texte", 0),
+                    section=section_courante,
+                    extraction=extraction,
+                    ocr_statut=ocr_statut,
+                )
+                documents.append(Document(text=texte, metadata=meta_texte))
             zones_tableaux = []
             for index, tableau in enumerate(
                 page.find_tables(strategy="lines_strict", use_layout=False).tables,
@@ -73,15 +107,24 @@ def extraire_pdf(pdf):
                 zones_tableaux.append(pymupdf.Rect(tableau.bbox))
                 # Les lignes/colonnes restent dans le payload de Qdrant.
                 corps = lignes[1:] or [[]]
-                for debut in range(0, len(corps), 15):
+                for bloc_idx, debut in enumerate(range(0, len(corps), 15), start=1):
                     bloc = [lignes[0], *[r for r in corps[debut : debut + 15] if r]]
+                    meta_tab = enrichir_metadonnees_base(
+                        metadata_doc,
+                        page_number=numero,
+                        element_type="tableau",
+                        element_id=construire_element_id(
+                            document_id, numero, "tableau", index * 100 + bloc_idx
+                        ),
+                        section=section_courante,
+                        extraction="natif",
+                    )
                     tableaux.append(
                         TextNode(
                             text=f"Tableau {index}, {pdf.name}, page {numero}.\n"
                             + markdown_tableau(bloc),
                             metadata={
-                                **metadata,
-                                "type": "tableau",
+                                **meta_tab,
                                 "tableau": index,
                                 "lignes": bloc,
                                 "ligne_debut": debut + 1,
@@ -90,7 +133,7 @@ def extraire_pdf(pdf):
                         )
                     )
             zones_images = []
-            for index, bloc in enumerate(page.get_text("dict")["blocks"], start=1):
+            for index, bloc in enumerate(blocs_page, start=1):
                 if bloc["type"] != 1:
                     continue
                 zones_images.append(pymupdf.Rect(bloc["bbox"]))
@@ -99,12 +142,21 @@ def extraire_pdf(pdf):
                 if pixels.colorspace is None or pixels.colorspace.n > 3:
                     pixels = pymupdf.Pixmap(pymupdf.csRGB, pixels)
                 pixels.save(chemin)
+                meta_fig = enrichir_metadonnees_base(
+                    metadata_doc,
+                    page_number=numero,
+                    element_type="figure",
+                    element_id=construire_element_id(
+                        document_id, numero, "figure", index
+                    ),
+                    section=section_courante,
+                    extraction="image_integree",
+                )
                 figures.append(
                     ImageDocument(
                         image_path=str(chemin),
                         metadata={
-                            **metadata,
-                            "type": "figure",
+                            **meta_fig,
                             "image": str(chemin.relative_to(DATA)),
                             "origine": "image_integree",
                             "bbox": list(bloc["bbox"]),
@@ -144,12 +196,21 @@ def extraire_pdf(pdf):
                     continue
                 chemin = dossier / f"page_{numero}_dessin_{index}.png"
                 page.get_pixmap(clip=clip, dpi=120, alpha=False).save(chemin)
+                meta_dessin = enrichir_metadonnees_base(
+                    metadata_doc,
+                    page_number=numero,
+                    element_type="figure",
+                    element_id=construire_element_id(
+                        document_id, numero, "dessin", index
+                    ),
+                    section=section_courante,
+                    extraction="dessin_vectoriel",
+                )
                 figures.append(
                     ImageDocument(
                         image_path=str(chemin),
                         metadata={
-                            **metadata,
-                            "type": "figure",
+                            **meta_dessin,
                             "image": str(chemin.relative_to(DATA)),
                             "origine": "dessin_vectoriel",
                             "bbox": list(zone),
@@ -163,7 +224,16 @@ def extraire_pdf(pdf):
         tokenizer=str.split,
         chunking_tokenizer_fn=lambda texte: re.split(r"(?<=[.!?])\s+|\n\n", texte),
     )
-    return splitter.get_nodes_from_documents(documents) + tableaux + figures
+    chunks = splitter.get_nodes_from_documents(documents)
+    compteurs_page: dict[int, int] = {}
+    for chunk in chunks:
+        page_num = int(chunk.metadata.get("page", 1))
+        idx = compteurs_page.get(page_num, 0) + 1
+        compteurs_page[page_num] = idx
+        chunk.metadata["element_id"] = construire_element_id(
+            document_id, page_num, "texte", idx
+        )
+    return chunks + tableaux + figures
 
 
 def main():
@@ -175,8 +245,14 @@ def main():
     preparer_stockage()
     ancien = etat_index()
     ancienne_version = ancien["version"] if ancien else None
+    pdfs_uniques, doublons = dedupliquer_pdfs(pdfs)
+    for ignore, retenu in doublons:
+        print(
+            f"Doublon ignoré : {ignore.name} (identique à {retenu.name})",
+            flush=True,
+        )
     noeuds = []
-    for pdf in pdfs:
+    for pdf in pdfs_uniques:
         print(f"Extraction LlamaIndex : {pdf.name}", flush=True)
         noeuds.extend(extraire_pdf(pdf))
     if not noeuds:
@@ -197,14 +273,20 @@ def main():
         ),
         "figures": len(figures),
     }
+    descriptions_figures: list[str] = []
     try:
         for index, figure in enumerate(figures, start=1):
             description = decrire_image(DATA / figure.metadata["image"])
+            descriptions_figures.append(description)
+            meta_desc = {**figure.metadata, "description": description}
+            meta_desc["element_type"] = "description_figure"
+            if meta_desc.get("element_id"):
+                meta_desc["element_id"] = f"{meta_desc['element_id']}:desc"
             textes.append(
                 TextNode(
                     text="Description visuelle générée, à confirmer avec le manuel :\n"
                     + description,
-                    metadata={**figure.metadata, "description": description},
+                    metadata=meta_desc,
                 )
             )
             print(f"Descriptions visuelles : {index}/{len(figures)}", flush=True)
@@ -214,6 +296,7 @@ def main():
             for i, (noeud, vecteur) in enumerate(zip(lot, vecteurs)):
                 noeud.id_ = f"{version}_texte_{debut + i}"
                 noeud.metadata["version"] = version
+                noeud.metadata.setdefault("document_version", version)
                 noeud.embedding = vecteur
             base.ajouter(lot)
             print(
@@ -225,7 +308,7 @@ def main():
             vecteurs = encoder_images([DATA / n.metadata["image"] for n in lot])
             noeuds_images = []
             for i, (figure, vecteur) in enumerate(zip(lot, vecteurs)):
-                description = decrire_image(DATA / figure.metadata["image"])
+                description = descriptions_figures[debut + i]
                 noeuds_images.append(
                     TextNode(
                         id_=f"{version}_figure_{debut + i}",
@@ -235,6 +318,9 @@ def main():
                             **figure.metadata,
                             "description": description,
                             "version": version,
+                            "document_version": figure.metadata.get(
+                                "document_version", version
+                            ),
                         },
                     )
                 )

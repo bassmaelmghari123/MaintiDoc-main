@@ -7,6 +7,9 @@ from pydantic import BaseModel
 
 from agents import creer_agent_documentaire, creer_agent_garantie
 from config import modele
+from workflow_maintenance import construire_graphe_maintenance
+
+__all__ = ["Etat", "Routage", "construire_graphe", "construire_graphe_maintenance"]
 
 
 class Etat(TypedDict, total=False):

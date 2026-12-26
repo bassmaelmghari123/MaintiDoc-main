@@ -1,0 +1,60 @@
+{
+  "history": [
+    {
+      "intervention_id": "INT-2026-014",
+      "equipment_id": "PX200-0042",
+      "date": "2026-09-12",
+      "type": "maintenance_preventive",
+      "summary": "Nettoyage des rouleaux d'entraînement et contrôle du capteur bac papier.",
+      "technician_role": "technician"
+    },
+    {
+      "intervention_id": "INT-2026-029",
+      "equipment_id": "PX200-0042",
+      "date": "2026-11-03",
+      "type": "depannage",
+      "summary": "Code E02 résolu après réalignement du bac papier avant.",
+      "technician_role": "technician"
+    },
+    {
+      "intervention_id": "INT-2025-088",
+      "equipment_id": "PX200-0001",
+      "date": "2025-06-18",
+      "type": "remplacement",
+      "summary": "Remplacement du module d'alimentation 24V (appareil hors garantie).",
+      "technician_role": "manager"
+    },
+    {
+      "intervention_id": "INT-2026-041",
+      "equipment_id": "ET2850-0100",
+      "date": "2026-10-20",
+      "type": "depannage",
+      "summary": "Bourrage papier arrière éliminé et vérification du câble plat.",
+      "technician_role": "technician"
+    }
+  ],
+  "tickets": [
+    {
+      "ticket_id": "TCK-1001",
+      "equipment_id": "PX200-0042",
+      "title": "Voyant orange intermittent au démarrage",
+      "description": "Observation signalée lors de la ronde du matin. À vérifier avec le manuel PX-200.",
+      "status": "open",
+      "created_by": "tech_demo",
+      "created_at": "2026-12-20T08:30:00Z",
+      "idempotency_key": "seed-tck-1001",
+      "content_hash": "seed-hash-1001"
+    },
+    {
+      "ticket_id": "TCK-1002",
+      "equipment_id": "ET2850-0100",
+      "title": "Contrôle du capteur de capot scanner",
+      "description": "Alerte capot ouvert intermittente après nettoyage.",
+      "status": "open",
+      "created_by": "tech_demo",
+      "created_at": "2026-12-22T14:15:00Z",
+      "idempotency_key": "seed-tck-1002",
+      "content_hash": "seed-hash-1002"
+    }
+  ]
+}

@@ -43,6 +43,18 @@ async def interroger(question, photo_reference, statut):
     return reponse, " → ".join(parcours)
 
 
+def extraire_sources_texte(contenu: str) -> list[str]:
+    """Extraire les lignes de références depuis le pied de réponse MCP."""
+    _, separateur, references = (contenu or "").rpartition("\n\nSources consultées :\n")
+    if not separateur:
+        return []
+    return [
+        ligne.removeprefix("- ").strip()
+        for ligne in references.splitlines()
+        if ligne.strip().startswith("- ")
+    ]
+
+
 def afficher_message(message):
     with st.chat_message(message["role"]):
         if message.get("erreur"):
@@ -52,6 +64,15 @@ def afficher_message(message):
         else:
             # Les références fichier/page/figure sont conservées telles quelles.
             st.markdown(message["content"])
+            if message["role"] == "assistant":
+                sources_lignes = extraire_sources_texte(message["content"])
+                if sources_lignes:
+                    with st.expander(
+                        f"📚 Sources et traçabilité ({len(sources_lignes)})",
+                        expanded=False,
+                    ):
+                        for ref in sources_lignes:
+                            st.markdown(f"- `{ref}`")
         for figure in message.get("figures", []):
             with Image.open(BytesIO(figure["contenu"])) as image:
                 largeur = min(image.width, 680)

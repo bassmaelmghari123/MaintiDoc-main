@@ -48,6 +48,26 @@ async def rag_multimodal(question: str, photo_reference: str = "") -> str:
     """
     async with verrou_index:
         resultat = await repondre_documentation(question, photo_reference)
+    corps = resultat["reponse"]
+    structuree = resultat.get("reponse_structuree")
+    if isinstance(structuree, dict):
+        blocs = [corps]
+        observations = structuree.get("observations") or []
+        if observations:
+            blocs.append(
+                "**Observations visuelles (à confirmer)** :\n"
+                + "\n".join(f"- {obs}" for obs in observations)
+            )
+        incertitudes = structuree.get("uncertainties") or []
+        if incertitudes:
+            blocs.append(
+                "**Incertitudes / points de vigilance** :\n"
+                + "\n".join(f"- {inc}" for inc in incertitudes)
+            )
+        clarification = structuree.get("clarification_question")
+        if clarification:
+            blocs.append(f"**Clarification demandée** : {clarification}")
+        corps = "\n\n".join(blocs)
     references = []
     for source in resultat["sources"]:
         reference = f"- {source['source']}, page {source['page']}"
@@ -55,8 +75,8 @@ async def rag_multimodal(question: str, photo_reference: str = "") -> str:
             reference += f", figure : {source['image']}"
         references.append(reference)
     if not references:
-        return resultat["reponse"]
-    return resultat["reponse"] + "\n\nSources consultées :\n" + "\n".join(references)
+        return corps
+    return corps + "\n\nSources consultées :\n" + "\n".join(references)
 
 
 if __name__ == "__main__":

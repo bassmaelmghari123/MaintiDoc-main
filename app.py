@@ -61,7 +61,13 @@ def afficher_message(message):
                 width=largeur,
                 output_format="PNG",
             )
-        if message.get("photo"):
+        if message.get("photo_bytes"):
+            st.image(
+                message["photo_bytes"],
+                caption=f"Photo jointe : {message.get('photo', '')}",
+                width=280,
+            )
+        elif message.get("photo"):
             st.caption(f"Photo jointe : {message['photo']}")
         if message.get("parcours"):
             st.caption(message["parcours"])
@@ -159,10 +165,45 @@ def main():
     for message in st.session_state.messages:
         afficher_message(message)
 
+    photo_bytes = None
+    with st.expander(
+        "📷 Joindre une photo à votre question (panneau, voyant, pièce…)",
+        expanded=True,
+    ):
+        photo_inline = st.file_uploader(
+            "Importer une image (PNG, JPEG, WebP — max 50 Mo)",
+            type=["png", "jpg", "jpeg", "webp"],
+            max_upload_size=50,
+            key="photo_chat_uploader",
+            help="L'image est enregistrée localement dans data/photos/ et jointe à votre prochaine question.",
+        )
+        if photo_inline is not None:
+            contenu_photo = photo_inline.getvalue()
+            try:
+                chemin_photo = enregistrer_fichier(photo_inline.name, contenu_photo)
+            except ValueError as erreur:
+                st.error(str(erreur))
+            else:
+                photo = chemin_photo.name
+                photo_bytes = contenu_photo
+                st.image(contenu_photo, caption=f"Photo prête : {photo}", width=320)
+                st.caption("Cette photo sera envoyée avec votre prochaine question.")
+        elif photo:
+            st.info(f"Photo sélectionnée depuis la barre latérale : **{photo}**")
+        else:
+            st.caption(
+                "Ajoutez une photo ici (ou choisissez-en une dans la barre latérale à gauche)."
+            )
+
     question = st.chat_input("Décrivez votre problème ou posez votre question…")
     if not question or not question.strip():
         return
-    message = {"role": "user", "content": question.strip(), "photo": photo}
+    message = {
+        "role": "user",
+        "content": question.strip(),
+        "photo": photo,
+        "photo_bytes": photo_bytes,
+    }
     st.session_state.messages.append(message)
     afficher_message(message)
 

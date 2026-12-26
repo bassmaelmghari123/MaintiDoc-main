@@ -24,6 +24,13 @@ def modele_clip():
     return modele, preparation
 
 
+@cache
+def tokenizer_clip():
+    import open_clip
+
+    return open_clip.get_tokenizer(CLIP_MODEL)
+
+
 def encoder_images(chemins):
     import torch
 
@@ -34,6 +41,18 @@ def encoder_images(chemins):
             images.append(preparation(image.convert("RGB")))
     with torch.inference_mode():
         return modele.encode_image(torch.stack(images), normalize=True).cpu().tolist()
+
+
+def encoder_textes(textes: list[str]) -> list[list[float]]:
+    """Encoder des textes dans le même espace latent normalisé que les images CLIP."""
+    import torch
+
+    if not textes:
+        return []
+    modele, _ = modele_clip()
+    tokens = tokenizer_clip()(textes)
+    with torch.inference_mode():
+        return modele.encode_text(tokens, normalize=True).cpu().tolist()
 
 
 def decrire_image(chemin):

@@ -112,7 +112,7 @@ def test_import_pdf_indexation_et_erreur_recuperable(interface, monkeypatch):
     with pymupdf.open() as pdf:
         pdf.new_page().insert_text((40, 40), "Manuel de test")
         contenu = pdf.tobytes()
-    app.file_uploader[0].upload("manuel.pdf", contenu, "application/pdf").run()
+    app.sidebar.file_uploader[0].upload("manuel.pdf", contenu, "application/pdf").run()
     assert not list((fichiers.DATA / "manuels").glob("*.pdf"))
     app.button(key="importer").click().run()
     assert not app.exception
@@ -157,7 +157,9 @@ def test_import_photo_selectionne_sans_relancer_la_question(interface):
     app, appels = interface
     image = BytesIO()
     Image.new("RGB", (12, 12), "green").save(image, format="PNG")
-    app.file_uploader[0].upload("photo.png", image.getvalue(), "image/png").run()
+    app.sidebar.file_uploader[0].upload(
+        "photo.png", image.getvalue(), "image/png"
+    ).run()
     app.button(key="importer").click().run()
     assert not app.exception
     reference = app.selectbox[0].value
@@ -167,3 +169,23 @@ def test_import_photo_selectionne_sans_relancer_la_question(interface):
     app.chat_input[0].set_value("Que montre le manuel ?").run()
     assert not app.exception
     assert appels[0]["photo_reference"] == reference
+
+
+def test_photo_jointe_directement_au_chat(interface):
+    from io import BytesIO
+
+    app, appels = interface
+    image = BytesIO()
+    Image.new("RGB", (24, 24), "orange").save(image, format="PNG")
+    contenu = image.getvalue()
+    app.file_uploader(key="photo_chat_uploader").upload(
+        "voyant.png", contenu, "image/png"
+    ).run()
+    assert not app.exception
+    assert not appels  # L'ajout d'une photo ne lance pas encore de question.
+    app.chat_input[0].set_value("Que signifie ce voyant orange ?").run()
+    assert not app.exception
+    reference = appels[0]["photo_reference"]
+    assert reference.startswith("voyant_")
+    assert (fichiers.DATA / "photos" / reference).is_file()
+    assert app.session_state.messages[0]["photo_bytes"] == contenu

@@ -6,7 +6,11 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from config import modele, trouver_photo
 from ingestion import base_documentaire, base_figures
-from recherche import figures_des_pages, rechercher_passages
+from recherche import (
+    figures_des_pages,
+    rechercher_figures_texte,
+    rechercher_passages,
+)
 from stockage import etat_index
 from vision import encoder_images
 
@@ -31,8 +35,27 @@ async def repondre_documentation(question: str, photo_reference: str = "") -> di
         if photo:
             documents += figures.proches(encoder_images([photo])[0], nombre=2)
         else:
-            # Sans photo, les illustrations doivent appartenir aux pages retenues.
-            documents += figures_des_pages(figures, documents)
+            # Sans photo, combiner les figures des pages retenues et la recherche texte -> image CLIP.
+            figs_pages = figures_des_pages(figures, documents)
+            figs_clip = rechercher_figures_texte(figures, question, nombre=2)
+            vues = {
+                (
+                    f.metadata.get("source"),
+                    f.metadata.get("page"),
+                    f.metadata.get("image"),
+                )
+                for f in figs_pages
+            }
+            for fig in figs_clip:
+                cle = (
+                    fig.metadata.get("source"),
+                    fig.metadata.get("page"),
+                    fig.metadata.get("image"),
+                )
+                if cle not in vues and len(figs_pages) < 2:
+                    figs_pages.append(fig)
+                    vues.add(cle)
+            documents += figs_pages
         extraits = []
         for document in documents:
             source = document.metadata

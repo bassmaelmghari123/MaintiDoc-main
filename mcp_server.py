@@ -1,6 +1,7 @@
 """Publication des outils documentaires MAINTiDOC en MCP Streamable HTTP."""
 
 import asyncio
+import os
 
 from mcp.server.fastmcp import FastMCP
 
@@ -9,8 +10,8 @@ from rag import repondre_documentation
 
 mcp = FastMCP(
     name="maintidoc-documentation",
-    host="127.0.0.1",
-    port=24001,
+    host=os.getenv("MCP_HOST", "127.0.0.1"),
+    port=int(os.getenv("MCP_PORT", "24001")),
     stateless_http=True,
     json_response=True,
 )
